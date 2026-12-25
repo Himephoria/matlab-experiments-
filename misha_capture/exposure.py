@@ -29,6 +29,7 @@ class BandExposure:
     iterations: int
     converged: bool
     note: str = ""
+    iso: int = 100
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -78,10 +79,15 @@ def calibrate_band(camera: Camera, light: Light, band: str, channels: dict[str, 
     """Iterate shutter (and optionally LED drive) until the white-patch ROI sits at the target.
 
     cfg keys: roi, target, tolerance, percentile, max_iterations, settle_s,
-    trim_with_led, min_drive, and optionally autofocus: focus under this band as soon as
+    trim_with_led, min_drive, iso, max_iso, max_shutter, and optionally autofocus: focus under this band as soon as
     the exposure is usable, because a defocused frame reads lower peaks than a sharp one.
+
+    Starts at cfg["iso"]; if the band cannot reach the target within max_shutter at full
+    drive, ISO is doubled, up to max_iso.
     """
-    speeds = sorted(camera.shutter_speeds())
+    speeds = sorted(t for t in camera.shutter_speeds() if t <= cfg["max_shutter"])
+    iso = cfg["iso"]
+    camera.set_iso(iso)
     target, tol = cfg["target"], cfg["tolerance"]
     t = min(speeds, key=lambda s: abs(np.log(s / start_shutter)))
     drive, note, seen = 1.0, "", set()
@@ -112,6 +118,13 @@ def calibrate_band(camera: Camera, light: Light, band: str, channels: dict[str, 
             ideal = exposure * target / m.level
 
         new_t, new_drive, note = _choose(ideal, speeds, cfg["trim_with_led"], cfg["min_drive"], tol)
+        raised = False
+        while note.startswith("needs more") and iso * 2 <= cfg["max_iso"]:
+            iso, ideal, raised = iso * 2, ideal / 2, True
+            new_t, new_drive, note = _choose(ideal, speeds, cfg["trim_with_led"], cfg["min_drive"], tol)
+        if raised:
+            camera.set_iso(iso)
+            seen.clear()
         stuck = (new_t, new_drive) == (t, drive)
         # Shutter only: two neighbouring speeds can straddle the target; keep the shorter one.
         straddling = not cfg["trim_with_led"] and new_t > t and (new_t, 1.0) in seen
@@ -125,4 +138,4 @@ def calibrate_band(camera: Camera, light: Light, band: str, channels: dict[str, 
         note = note or "did not settle within max_iterations"
 
     light.off()
-    return BandExposure(band, t, drive, m.level, m.clipped, i, converged, "" if converged else note)
+    return BandExposure(band, t, drive, m.level, m.clipped, i, converged, "" if converged else note, iso)

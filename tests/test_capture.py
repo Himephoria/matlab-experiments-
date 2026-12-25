@@ -9,7 +9,8 @@ from misha_capture.exposure import calibrate_band
 from misha_capture.session import select_pass, calibrate_all, capture_set, focus_check
 
 CFG = tomllib.loads((Path(__file__).parent.parent / "capture_config.toml").read_text())
-CFG["exposure"] |= {"settle_s": 0, "mode": "card", "roi": {"cx": 0.5, "cy": 0.5, "w": 0.08, "h": 0.08}}
+CFG["frames"] = {"target": 1, "flat": 2, "dark": 2}
+CFG["exposure"] |= {"settle_s": 0, "mode": "card", "iso": 100, "roi": {"cx": 0.5, "cy": 0.5, "w": 0.08, "h": 0.08}}
 TARGET = CFG["exposure"]["white_level"] * CFG["exposure"]["card_reflectance"]
 
 
@@ -97,7 +98,7 @@ def test_dark_card_at_raised_white_level_needs_and_gets_flat_calibration(cfg, tm
 
     shutters = {r.shutter for r in obj} | {r.shutter for r in flat}
     darks = capture_set(camera, light, cfg, tmp_path, "dark")
-    assert {d["shutter"] for d in darks} == shutters and len(darks) == 4 * len(shutters)
+    assert {d["shutter"] for d in darks} == shutters and len(darks) == 2 * len(shutters)
 
 
 def test_impossible_target_is_rejected(cfg, tmp_path):
@@ -136,7 +137,7 @@ def test_passes_keep_their_own_bands_settings_and_files(cfg, tmp_path):
 
 
 def test_frames_per_band_and_iso(cfg, tmp_path):
-    cfg["exposure"]["iso"] = 800
+    cfg["exposure"] |= {"iso": 800, "max_iso": 800}
     cfg["frames"]["target"] = 3
     light, camera = make_devices(cfg, sim=True)
     at_800 = calibrate_all(camera, light, cfg, tmp_path)
@@ -148,3 +149,15 @@ def test_frames_per_band_and_iso(cfg, tmp_path):
     at_100 = calibrate_all(camera, light, cfg, tmp_path)
     for a, b in zip(at_800, at_100):   # 3 stops more gain, 3 stops less exposure
         assert abs(b.shutter * b.drive / (a.shutter * a.drive) / 8 - 1) < 0.15
+
+
+def test_dim_band_gets_higher_iso_instead_of_failing(cfg, tmp_path):
+    light, camera = make_devices(cfg, sim=True)
+    light.power["1"] = 2.5e-4            # needs about 2 minutes at ISO 100
+    results = calibrate_all(camera, light, cfg, tmp_path)
+    assert all(r.converged for r in results)
+    assert results[0].iso in (400, 800) and all(r.iso == 100 for r in results[1:])
+    rows = capture_set(camera, light, cfg, tmp_path, "target")
+    assert rows[0]["iso"] == results[0].iso and rows[0]["frame_clipped"] == 0
+    darks = capture_set(camera, light, cfg, tmp_path, "dark")
+    assert {(d["iso"], d["shutter"]) for d in darks} == {(r.iso, r.shutter) for r in results}

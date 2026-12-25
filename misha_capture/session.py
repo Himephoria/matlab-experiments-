@@ -35,7 +35,6 @@ def _cal_path(out: Path, flat: bool) -> Path:
 def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path, flat: bool = False) -> list[BandExposure]:
     """Calibrate every band on the card in the ROI, or (flat=True) on the white board."""
     exp_cfg = dict(cfg["exposure"])
-    camera.set_iso(exp_cfg["iso"])
     if flat:
         exp_cfg["target"] = exp_cfg["flat_level"]
     elif exp_cfg["mode"] == "object":
@@ -61,7 +60,7 @@ def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path, flat: bool
         shutter = r.shutter   # neighbouring bands usually need similar exposure
         results.append(r)
         flag = "ok" if r.converged else f"NOT CONVERGED: {r.note}"
-        print(f"{band:>10}  {r.shutter:9.5f} s  drive {r.drive:5.3f}  "
+        print(f"{band:>10}  ISO {r.iso:<5} {r.shutter:9.5f} s  drive {r.drive:5.3f}  "
               f"level {r.level:5.3f}  ({r.iterations} shots)  {flag}")
     _write(_cal_path(out, flat), [r.to_dict() for r in results])
     return results
@@ -88,9 +87,9 @@ def focus_check(camera: Camera, light: Light, cfg: dict, out: Path) -> list[dict
     """Focus as configured, then report how sharp each band is at its calibrated exposure."""
     cal = {c["band"]: c for c in load_calibration(out)}
     fcfg = cfg["focus"]
-    camera.set_iso(cfg["exposure"]["iso"])
 
     def illuminate(band: str) -> None:
+        camera.set_iso(cal[band]["iso"])
         camera.set_shutter(cal[band]["shutter"])
         light.set_channels(scaled(cfg["bands"][band], cal[band]["drive"]))
         time.sleep(cfg["exposure"]["settle_s"])
@@ -116,17 +115,17 @@ def focus_check(camera: Camera, light: Light, cfg: dict, out: Path) -> list[dict
 def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -> list[dict]:
     """kind: 'target', 'flat' (white board in place of the object) or 'dark' (LEDs off).
 
-    Darks are shot once per distinct shutter time used by the target and flat sets.
+    Darks are shot for each distinct ISO and shutter time used by the target and flat sets.
     """
     if kind == "dark":
         return _capture_darks(camera, light, cfg, out)
     cal = load_calibration(out, flat=kind == "flat")
-    camera.set_iso(cfg["exposure"]["iso"])
     frames = cfg["frames"][kind]
     per_band_focus = cfg["focus"]["mode"] == "per_band" and kind == "target"
     log = []
     for c in cal:
         band = c["band"]
+        camera.set_iso(c["iso"])
         camera.set_shutter(c["shutter"])
         light.set_channels(scaled(cfg["bands"][band], c["drive"]))
         time.sleep(cfg["exposure"]["settle_s"])
@@ -138,7 +137,7 @@ def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -
             m = measure(frame, full, 99.9)
             card = measure(frame, cfg["exposure"]["roi"], 50)
             row = {"band": band, "frame": n, "file": str(frame.path), "shutter": c["shutter"],
-                   "drive": c["drive"], "iso": cfg["exposure"]["iso"],
+                   "drive": c["drive"], "iso": c["iso"],
                    "frame_p99.9": m.level, "frame_clipped": m.clipped,
                    "card_level": card.level, "card_clipped": card.clipped}
             if "black_roi" in cfg["exposure"]:   # light trap: what it reads above the dark frame is stray light
@@ -153,19 +152,19 @@ def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -
 
 
 def _capture_darks(camera: Camera, light: Light, cfg: dict, out: Path) -> list[dict]:
-    shutters = sorted({c["shutter"] for flat in (False, True) for c in load_calibration(out, flat)})
+    settings = sorted({(c["iso"], c["shutter"]) for flat in (False, True) for c in load_calibration(out, flat)})
     light.off()
-    camera.set_iso(cfg["exposure"]["iso"])
     time.sleep(cfg["exposure"]["settle_s"])
     log, frames = [], cfg["frames"]["dark"]
-    for t in shutters:
+    for iso, t in settings:
+        camera.set_iso(iso)
         camera.set_shutter(t)
         for n in range(1, frames + 1):
-            frame = camera.capture(out / "dark" / (f"{t:.6f}s" if frames == 1 else f"{t:.6f}s_{n:02d}"))
+            stem = f"iso{iso}_{t:.6f}s"
+            frame = camera.capture(out / "dark" / (stem if frames == 1 else f"{stem}_{n:02d}"))
             m = measure(frame, {"cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}, 99.9)
-            log.append({"shutter": t, "frame": n, "iso": cfg["exposure"]["iso"],
-                        "file": str(frame.path), "frame_p99.9": m.level})
-        print(f"  dark {t:10.5f} s  x{frames}  p99.9 {m.level:5.3f}")
+            log.append({"iso": iso, "shutter": t, "frame": n, "file": str(frame.path), "frame_p99.9": m.level})
+        print(f"  dark ISO {iso:<5} {t:10.5f} s  x{frames}  p99.9 {m.level:5.3f}")
     _write(out / "dark.json", log)
     return log
 
