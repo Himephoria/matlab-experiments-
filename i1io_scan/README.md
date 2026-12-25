@@ -36,4 +36,27 @@ Limits: flat reflective charts; outer patch centres at most 314 x 224 mm apart (
 are refused, not split); patch centres at least 5.5 mm apart; ChromIQ rejects readings below
 0.2 % Y, so a light trap fails its row; an original i1Pro measures M0 only.
 
+## scanplan.py
+
+Scans a rectangle on an even grid, with no chart layout at all; patches are found in the data
+afterwards. This is the way to read charts whose vendor files hold no patch positions (the
+iQ-Analyzer UTT `.chart` files only describe regions) and to map a chart with the head lifted.
+
+    python scanplan.py --rect 180 120 --step 5 -o out --stem utt_left
+
+`--rect` is the width and depth in mm between three points you can aim at exactly (back-left,
+front-left, front-right). ChromIQ will describe the aims as printed corner brackets; aim at your
+three points instead. The script prints the point count, the time, and how many instrument
+calibrations that takes (30 minutes each with an original i1Pro). Read such a plan patch by
+patch only.
+
+## ti3tocsv.py
+
+    python ti3tocsv.py <file.ti3 or folder of row files> -o readings.csv --layout out/utt_left.i1io.json
+
+One row per reading: name, position on the table in mm, XYZ, reflectance (0-1) per wavelength.
+
+Not written yet: unattended running across calibrations, finding patches in a grid scan,
+correcting for a lifted head.
+
 Tests: `python -m pytest i1io_scan/tests`
