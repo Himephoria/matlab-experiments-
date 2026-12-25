@@ -78,7 +78,8 @@ def calibrate_band(camera: Camera, light: Light, band: str, channels: dict[str, 
     """Iterate shutter (and optionally LED drive) until the white-patch ROI sits at the target.
 
     cfg keys: roi, target, tolerance, percentile, max_iterations, settle_s,
-    trim_with_led, min_drive.
+    trim_with_led, min_drive, and optionally autofocus: focus under this band as soon as
+    the exposure is usable, because a defocused frame reads lower peaks than a sharp one.
     """
     speeds = sorted(camera.shutter_speeds())
     target, tol = cfg["target"], cfg["tolerance"]
@@ -86,12 +87,17 @@ def calibrate_band(camera: Camera, light: Light, band: str, channels: dict[str, 
     drive, note, seen = 1.0, "", set()
     m = Measurement(0.0, 0.0)
     converged = False
+    focused = not cfg.get("autofocus", False)
 
     for i in range(1, cfg["max_iterations"] + 1):
         camera.set_shutter(t)
         light.set_channels(scaled(channels, drive))
         time.sleep(cfg["settle_s"])
         m = measure(camera.capture(scratch / f"cal_{band}_{i}"), cfg["roi"], cfg["percentile"])
+        if not focused and m.clipped <= 0.001 and MIN_LEVEL * 10 <= m.level < CLIP_LEVEL:
+            camera.autofocus()
+            focused = True
+            m = measure(camera.capture(scratch / f"cal_{band}_{i}_focused"), cfg["roi"], cfg["percentile"])
         seen.add((t, round(drive, 4)))
 
         exposure = t * drive

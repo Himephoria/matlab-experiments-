@@ -9,7 +9,7 @@ from misha_capture.exposure import calibrate_band
 from misha_capture.session import calibrate_all, capture_set, focus_check
 
 CFG = tomllib.loads((Path(__file__).parent.parent / "capture_config.toml").read_text())
-CFG["exposure"]["settle_s"] = 0
+CFG["exposure"] |= {"settle_s": 0, "mode": "card", "roi": {"cx": 0.5, "cy": 0.5, "w": 0.08, "h": 0.08}}
 TARGET = CFG["exposure"]["white_level"] * CFG["exposure"]["card_reflectance"]
 
 
@@ -104,3 +104,17 @@ def test_impossible_target_is_rejected(cfg, tmp_path):
     light, camera = make_devices(cfg, sim=True)
     with pytest.raises(ValueError, match="card_reflectance"):
         calibrate_all(camera, light, cfg, tmp_path)
+
+
+def test_object_mode_exposes_for_the_object_and_records_the_card(cfg, tmp_path):
+    cfg["exposure"] |= {"mode": "object", "object_roi": {"cx": 0.5, "cy": 0.2, "w": 0.9, "h": 0.3}}
+    light, camera = make_devices(cfg, sim=True)
+    camera.patch_reflectance = 0.18                       # grey card darker than the object (max 0.50)
+    for r in calibrate_all(camera, light, cfg, tmp_path):
+        assert r.converged and abs(r.level / 0.90 - 1) <= 0.03, r
+    for row in capture_set(camera, light, cfg, tmp_path, "target"):
+        assert row["card_clipped"] == 0
+        assert abs(row["card_level"] / (0.90 * 0.18 / 0.50) - 1) < 0.08   # p99.9 sits on noise peaks
+
+    camera.patch_reflectance = 0.99                       # white standard: brighter than the object, clips
+    assert all(row["card_clipped"] > 0 for row in capture_set(camera, light, cfg, tmp_path, "target"))

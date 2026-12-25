@@ -20,11 +20,24 @@ ch15 = { 15 = 1.0 }
 ch16 = { 16 = 1.0 }
 
 [exposure]
-# White patch, as fractions of the frame (centre, width, height).
-roi = { cx = 0.5, cy = 0.5, w = 0.08, h = 0.08 }
-white_level = 0.88       # where a 100 % reflector would sit, fraction of raw full scale.
-                         # Above 1 exposes dark objects more; then run calibrate-flat too.
-card_reflectance = 0.99  # reflectance of the reference in the ROI (99 % white standard; 0.18, 0.70 ... for grey cards)
+mode = "object"          # "object": expose for the object itself, as much as it can take
+                         # "card":   expose so the reference card lands on a fixed level
+
+# object mode: the brightest part of object_roi goes to object_level of raw full scale.
+# Keep the reference card out of object_roi, and use a card no brighter than the object,
+# or the card clips (reported as CARD CLIPPED) and cannot scale the data.
+object_roi = { cx = 0.5, cy = 0.5, w = 0.8, h = 0.8 }
+object_level = 0.90
+object_percentile = 99.9 # lower it to let specular glints clip
+
+# Reference card (all values as fractions of the frame: centre, width, height).
+# Its level is recorded for every frame in both modes.
+roi = { cx = 0.08, cy = 0.08, w = 0.06, h = 0.06 }
+card_reflectance = 0.99  # 0.99 white standard; 0.18, 0.70, 0.90 for grey cards
+# black_roi = { cx = 0.92, cy = 0.08, w = 0.04, h = 0.04 }  # light trap, recorded for stray-light estimates
+
+# card mode: a 100 % reflector would sit at white_level of raw full scale.
+white_level = 0.88
 flat_level = 0.80        # ROI level for calibrate-flat (white board in place)
 tolerance = 0.03       # accepted relative error
 percentile = 99.5      # ROI statistic that is placed at the target

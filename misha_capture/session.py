@@ -18,12 +18,25 @@ def _cal_path(out: Path, flat: bool) -> Path:
 def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path, flat: bool = False) -> list[BandExposure]:
     """Calibrate every band on the card in the ROI, or (flat=True) on the white board."""
     exp_cfg = dict(cfg["exposure"])
-    # white_level is where a 100 % reflector would sit; the card sits below it by its reflectance.
-    exp_cfg["target"] = exp_cfg["flat_level"] if flat else exp_cfg["white_level"] * exp_cfg["card_reflectance"]
+    if flat:
+        exp_cfg["target"] = exp_cfg["flat_level"]
+    elif exp_cfg["mode"] == "object":
+        # Expose for the object itself: its brightest part goes just under saturation.
+        exp_cfg |= {"roi": exp_cfg["object_roi"], "target": exp_cfg["object_level"],
+                    "percentile": exp_cfg["object_percentile"]}
+    else:
+        # white_level is where a 100 % reflector would sit; the card sits below it by its reflectance.
+        exp_cfg["target"] = exp_cfg["white_level"] * exp_cfg["card_reflectance"]
     if not 0.05 <= exp_cfg["target"] <= 0.92:
         raise ValueError(f"ROI target {exp_cfg['target']:.3f} of full scale is outside 0.05..0.92; "
-                         "check white_level and card_reflectance")
+                         "check the exposure levels and card_reflectance")
     shutter = exp_cfg["start_shutter"]
+    fcfg = cfg["focus"]
+    exp_cfg["autofocus"] = fcfg["mode"] == "per_band"
+    if fcfg["mode"] == "once":
+        light.set_channels(cfg["bands"][fcfg["reference_band"]])
+        time.sleep(exp_cfg["settle_s"])
+        camera.autofocus()
     results = []
     for band, channels in cfg["bands"].items():
         r = calibrate_band(camera, light, band, channels, exp_cfg, shutter, out / "calibration")
@@ -101,10 +114,16 @@ def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -
         frame = camera.capture(out / kind / band)
         full = {"cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}
         m = measure(frame, full, 99.9)
-        log.append({"band": band, "file": str(frame.path), "shutter": c["shutter"],
-                    "drive": c["drive"], "frame_p99.9": m.level, "frame_clipped": m.clipped})
+        card = measure(frame, cfg["exposure"]["roi"], 50)
+        row = {"band": band, "file": str(frame.path), "shutter": c["shutter"], "drive": c["drive"],
+               "frame_p99.9": m.level, "frame_clipped": m.clipped,
+               "card_level": card.level, "card_clipped": card.clipped}
+        if "black_roi" in cfg["exposure"]:   # light trap: what it reads above the dark frame is stray light
+            row["black_level"] = measure(frame, cfg["exposure"]["black_roi"], 50).level
+        log.append(row)
         warn = "  CLIPPED" if m.clipped > 0.001 else ""
-        print(f"{kind:>6} {band:>10}  p99.9 {m.level:5.3f}{warn}")
+        warn += "  CARD CLIPPED" if card.clipped > 0.001 else ""
+        print(f"{kind:>6} {band:>10}  p99.9 {m.level:5.3f}  card {card.level:5.3f}{warn}")
     light.off()
     _write(out / f"{kind}.json", log)
     return log
