@@ -51,6 +51,7 @@ class SimCamera:
         self.rng = np.random.default_rng(seed)
         self.shutter, self.focus = 1 / 60, 0.0
         self.patch_reflectance = 0.95
+        self.iso = 100
         h, w = shape
         self.base = np.full(shape, 0.35)
         self.texture = 0.15 * np.sign(np.sin(np.arange(w) * 0.9))[None, :] * np.ones((h, 1))
@@ -64,6 +65,9 @@ class SimCamera:
             raise ValueError(f"{seconds} s is not a shutter speed this camera has")
         self.shutter = seconds
 
+    def set_iso(self, iso: int) -> None:
+        self.iso = iso
+
     def autofocus(self) -> None:
         self.focus = self.light.focus_target()
 
@@ -71,7 +75,7 @@ class SimCamera:
         defocus = self.focus - self.light.focus_target()
         scene = self.base + self.texture / (1 + 25 * defocus ** 2)
         scene[self.patch] = self.patch_reflectance   # card, centre of frame
-        signal = self.GAIN * self.light.radiance() * self.shutter * scene
+        signal = self.GAIN * self.light.radiance() * self.shutter * scene * self.iso / 100
         raw = self.BLACK + self.rng.poisson(signal / 2) * 2 + self.rng.normal(0, 6, self.shape)
         raw = np.clip(raw, 0, self.WHITE).astype(np.uint16)
         path = Path(stem).with_suffix(".npy")

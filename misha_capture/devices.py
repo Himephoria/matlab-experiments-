@@ -29,6 +29,8 @@ class Camera(Protocol):
 
     def set_shutter(self, seconds: float) -> None: ...
 
+    def set_iso(self, iso: int) -> None: ...
+
     def capture(self, stem: Path) -> Frame:
         """Shoot one raw frame, save it as `stem` + native extension."""
 

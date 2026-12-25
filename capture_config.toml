@@ -20,6 +20,7 @@ ch15 = { 15 = 1.0 }
 ch16 = { 16 = 1.0 }
 
 [exposure]
+iso = 100                # exposures are calibrated at this ISO; recalibrate after changing it
 mode = "object"          # "object": expose for the object itself, as much as it can take
                          # "card":   expose so the reference card lands on a fixed level
 
@@ -47,6 +48,12 @@ settle_s = 0.3         # wait after switching LEDs
 trim_with_led = true   # false: shutter only, lands up to 1/3 stop under target
 min_drive = 0.2
 
+# Frames shot per band, saved separately for averaging afterwards.
+[frames]
+target = 1
+flat = 4
+dark = 4
+
 [focus]
 mode = "per_band"         # "once": autofocus under reference_band, then leave it
                        # "per_band": autofocus under every band before the target shot
@@ -55,7 +62,7 @@ roi = { cx = 0.5, cy = 0.25, w = 0.3, h = 0.2 }   # a textured area, not the whi
 
 # Optional: imaging passes. Each pass is one lens filter and the bands shot through it; it
 # gets its own exposure calibration, focus and subfolder, and is run with --pass NAME.
-# A pass may override [exposure] and [focus] settings. The examples are placeholders:
+# A pass may override [exposure], [focus] and [frames] settings. The examples are placeholders:
 # set the channels and filter names to what you actually use.
 #
 # [passes.reflectance]

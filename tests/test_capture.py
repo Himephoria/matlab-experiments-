@@ -96,7 +96,8 @@ def test_dark_card_at_raised_white_level_needs_and_gets_flat_calibration(cfg, tm
     assert all(r["frame_clipped"] == 0 for r in capture_set(camera, light, cfg, tmp_path, "flat"))
 
     shutters = {r.shutter for r in obj} | {r.shutter for r in flat}
-    assert {d["shutter"] for d in capture_set(camera, light, cfg, tmp_path, "dark")} == shutters
+    darks = capture_set(camera, light, cfg, tmp_path, "dark")
+    assert {d["shutter"] for d in darks} == shutters and len(darks) == 4 * len(shutters)
 
 
 def test_impossible_target_is_rejected(cfg, tmp_path):
@@ -132,3 +133,18 @@ def test_passes_keep_their_own_bands_settings_and_files(cfg, tmp_path):
     assert sub["exposure"]["white_level"] == 0.5 and cfg["exposure"]["white_level"] == 0.88
     with pytest.raises(KeyError, match="nope"):
         select_pass(cfg | {"passes": {"c": {"filter": "x", "bands": ["nope"]}}}, "c", tmp_path)
+
+
+def test_frames_per_band_and_iso(cfg, tmp_path):
+    cfg["exposure"]["iso"] = 800
+    cfg["frames"]["target"] = 3
+    light, camera = make_devices(cfg, sim=True)
+    at_800 = calibrate_all(camera, light, cfg, tmp_path)
+    rows = capture_set(camera, light, cfg, tmp_path, "target")
+    assert len(rows) == 3 * len(cfg["bands"]) and len({r["file"] for r in rows}) == len(rows)
+    assert all(r["iso"] == 800 and r["frame_clipped"] == 0 for r in rows)
+
+    cfg["exposure"]["iso"] = 100
+    at_100 = calibrate_all(camera, light, cfg, tmp_path)
+    for a, b in zip(at_800, at_100):   # 3 stops more gain, 3 stops less exposure
+        assert abs(b.shutter * b.drive / (a.shutter * a.drive) / 8 - 1) < 0.15
