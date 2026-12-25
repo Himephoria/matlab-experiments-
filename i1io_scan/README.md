@@ -17,15 +17,23 @@ Turns the patch layout in a Golden Thread NXT profile `.ini` into ChromIQ's char
 - `--span NAME1 NAME2 MM`: ruler distance between two patch centres, once along a row and once
   along a column. The `.ini` stores positions as fractions of an unspecified frame, so the
   millimetres must come from the chart.
-- `inspect` reports positions that sit off their row or column. `convert` refuses such a file
-  until told what to do: `--snap` (move them onto their row/column) or `--regular-grid` (the
-  chart is an evenly spaced grid; all rows and columns are re-spaced evenly).
+- `inspect` marks positions that cannot be trusted: outside the chart, off their row or column,
+  or (on a full grid) a whole row or column that breaks the even spacing. `convert` then stops
+  until told what to do: `--regular-grid` (the chart is an evenly spaced grid; rows and columns
+  are re-spaced evenly) or `--keep-positions` (the chart really is laid out as written).
+  On a chart in separate blocks uneven gaps are normal and cannot be checked.
 - `--expected-from-lab` writes the nominal colours from the `.ini` into the `.ti2`, which lets
-  ChromIQ notice a row read in the wrong place. Without it every patch is declared mid grey.
-- The chart lies on the table as you read it. The script prints which three patches to aim at.
+  ChromIQ notice a row read in the wrong place. Without it every patch is declared the same
+  grey; read such a chart patch by patch only.
+- `--number-names` names patches 1, 2, 3 ... in file order when the names in the file cannot
+  be used.
+- The chart lies on the table as you read it (top edge at the back). The script prints which
+  three patch centres to aim at, and ChromIQ shows the same names. In ChromIQ keep "Aim at"
+  on patch centres. That the `.ini` counts y downward is an assumption not yet checked on a
+  chart; if it were wrong, the three named patches would not sit at the corners announced.
 
-Limits: flat reflective charts; patch area within 320 x 230 mm (larger charts are refused, not
-split); patch centres at least 5.5 mm apart; ChromIQ rejects readings below 0.2 % Y, so a light
-trap fails its row; an original i1Pro measures M0 only.
+Limits: flat reflective charts; outer patch centres at most 314 x 224 mm apart (larger charts
+are refused, not split); patch centres at least 5.5 mm apart; ChromIQ rejects readings below
+0.2 % Y, so a light trap fails its row; an original i1Pro measures M0 only.
 
 Tests: `python -m pytest i1io_scan/tests`
