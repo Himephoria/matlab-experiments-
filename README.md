@@ -34,3 +34,7 @@ Upload artifacts (results/figures/data)
 ## License
 
 Using RIT Campus License (Academic).
+
+## i1io_scan
+
+Unrelated to the MATLAB workflow above: chart files for reading test charts on an X-Rite i1iO 2 table. See [i1io_scan/README.md](i1io_scan/README.md).
