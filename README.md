@@ -34,3 +34,9 @@ Upload artifacts (results/figures/data)
 ## License
 
 Using RIT Campus License (Academic).
+
+## i1kit
+
+`i1kit/` is a separate Python tool (not run by the MATLAB workflow): it measures
+charts, lights and filters with an i1Studio through ArgyllCMS and fits a camera
+term from them. See `i1kit/README.md`.
