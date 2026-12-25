@@ -1,27 +1,31 @@
 # Each band is a set of LED channels with relative weights (0..1).
-# Placeholder names: replace with the channel ids your iQ-LED reports.
+# Channel numbers are the iQ-LED API's: 1-20 colour, 23 UV, 24-33 IR, 34 UV365.
+# `python -m misha_capture channels` lists the wavelengths of the connected device.
 [bands]
-ch01 = { ch01 = 1.0 }
-ch02 = { ch02 = 1.0 }
-ch03 = { ch03 = 1.0 }
-ch04 = { ch04 = 1.0 }
-ch05 = { ch05 = 1.0 }
-ch06 = { ch06 = 1.0 }
-ch07 = { ch07 = 1.0 }
-ch08 = { ch08 = 1.0 }
-ch09 = { ch09 = 1.0 }
-ch10 = { ch10 = 1.0 }
-ch11 = { ch11 = 1.0 }
-ch12 = { ch12 = 1.0 }
-ch13 = { ch13 = 1.0 }
-ch14 = { ch14 = 1.0 }
-ch15 = { ch15 = 1.0 }
-ch16 = { ch16 = 1.0 }
+ch01 = { 1 = 1.0 }
+ch02 = { 2 = 1.0 }
+ch03 = { 3 = 1.0 }
+ch04 = { 4 = 1.0 }
+ch05 = { 5 = 1.0 }
+ch06 = { 6 = 1.0 }
+ch07 = { 7 = 1.0 }
+ch08 = { 8 = 1.0 }
+ch09 = { 9 = 1.0 }
+ch10 = { 10 = 1.0 }
+ch11 = { 11 = 1.0 }
+ch12 = { 12 = 1.0 }
+ch13 = { 13 = 1.0 }
+ch14 = { 14 = 1.0 }
+ch15 = { 15 = 1.0 }
+ch16 = { 16 = 1.0 }
 
 [exposure]
 # White patch, as fractions of the frame (centre, width, height).
 roi = { cx = 0.5, cy = 0.5, w = 0.08, h = 0.08 }
-target = 0.80          # where the patch should sit, as a fraction of raw full scale
+white_level = 0.88       # where a 100 % reflector would sit, fraction of raw full scale.
+                         # Above 1 exposes dark objects more; then run calibrate-flat too.
+card_reflectance = 0.90  # reflectance of the card in the ROI (0.18, 0.70, 0.90 ...)
+flat_level = 0.80        # ROI level for calibrate-flat (white board in place)
 tolerance = 0.03       # accepted relative error
 percentile = 99.5      # ROI statistic that is placed at the target
 max_iterations = 8

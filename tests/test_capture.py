@@ -4,12 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from misha_capture.devices import make_devices
+from misha_capture.devices import make_camera, make_light
 from misha_capture.exposure import calibrate_band
 from misha_capture.session import calibrate_all, capture_set, focus_check
 
 CFG = tomllib.loads((Path(__file__).parent.parent / "capture_config.toml").read_text())
 CFG["exposure"]["settle_s"] = 0
+TARGET = CFG["exposure"]["white_level"] * CFG["exposure"]["card_reflectance"]
+
+
+def make_devices(cfg, sim):
+    light = make_light(cfg, sim)
+    return light, make_camera(cfg, sim, light)
 
 
 @pytest.fixture
@@ -23,7 +29,7 @@ def test_every_band_lands_on_target(cfg, tmp_path):
     e = cfg["exposure"]
     for r in results:
         assert r.converged, r
-        assert abs(r.level / e["target"] - 1) <= e["tolerance"]
+        assert abs(r.level / TARGET - 1) <= e["tolerance"]
         assert r.clipped == 0 and 0 < r.drive <= 1
 
 
@@ -34,26 +40,26 @@ def test_shutter_only_never_exceeds_target(cfg, tmp_path):
     for r in calibrate_all(camera, light, cfg, tmp_path):
         assert r.converged and r.drive == 1.0, r
         # within one third-stop below target, never above
-        assert e["target"] / 1.30 <= r.level <= e["target"] * (1 + e["tolerance"])
+        assert TARGET / 1.30 <= r.level <= TARGET * (1 + e["tolerance"])
 
 
 @pytest.mark.parametrize("start", [30.0, 1 / 8000])
 def test_recovers_from_bad_first_guess(cfg, tmp_path, start):
     light, camera = make_devices(cfg, sim=True)
-    r = calibrate_band(camera, light, "ch08", cfg["bands"]["ch08"], cfg["exposure"], start, tmp_path)
+    r = calibrate_band(camera, light, "ch08", cfg["bands"]["ch08"], cfg["exposure"] | {"target": TARGET}, start, tmp_path)
     assert r.converged, r
 
 
 def test_band_too_dim_is_reported_not_hidden(cfg, tmp_path):
     light, camera = make_devices(cfg, sim=True)
-    light.power["ch01"] = 1e-9
-    r = calibrate_band(camera, light, "ch01", cfg["bands"]["ch01"], cfg["exposure"], 1.0, tmp_path)
+    light.power["1"] = 1e-9
+    r = calibrate_band(camera, light, "ch01", cfg["bands"]["ch01"], cfg["exposure"] | {"target": TARGET}, 1.0, tmp_path)
     assert not r.converged and "longest shutter" in r.note
 
 
 def test_capture_refuses_uncalibrated_bands(cfg, tmp_path):
     light, camera = make_devices(cfg, sim=True)
-    light.power["ch01"] = 1e-9
+    light.power["1"] = 1e-9
     calibrate_all(camera, light, cfg, tmp_path)
     with pytest.raises(RuntimeError, match="ch01"):
         capture_set(camera, light, cfg, tmp_path, "target")
@@ -72,3 +78,28 @@ def test_flat_dark_and_focus(cfg, tmp_path):
 
     assert all(r["frame_clipped"] == 0 for r in capture_set(camera, light, cfg, tmp_path, "flat"))
     assert all(r["frame_p99.9"] < 0.01 for r in capture_set(camera, light, cfg, tmp_path, "dark"))
+
+
+def test_dark_card_at_raised_white_level_needs_and_gets_flat_calibration(cfg, tmp_path):
+    # 18 % card pushed up for a dark object: a white board at that exposure would clip.
+    cfg["exposure"] |= {"card_reflectance": 0.18, "white_level": 3.0}
+    light, camera = make_devices(cfg, sim=True)
+    camera.patch_reflectance = 0.18
+    obj = calibrate_all(camera, light, cfg, tmp_path)
+    assert all(r.converged and abs(r.level / 0.54 - 1) <= 0.03 for r in obj)
+
+    camera.patch_reflectance = 0.95          # white board in place
+    assert any(r["frame_clipped"] > 0 for r in capture_set(camera, light, cfg, tmp_path, "flat"))
+    flat = calibrate_all(camera, light, cfg, tmp_path, flat=True)
+    assert all(r.converged for r in flat)
+    assert all(r["frame_clipped"] == 0 for r in capture_set(camera, light, cfg, tmp_path, "flat"))
+
+    shutters = {r.shutter for r in obj} | {r.shutter for r in flat}
+    assert {d["shutter"] for d in capture_set(camera, light, cfg, tmp_path, "dark")} == shutters
+
+
+def test_impossible_target_is_rejected(cfg, tmp_path):
+    cfg["exposure"] |= {"card_reflectance": 0.90, "white_level": 1.5}
+    light, camera = make_devices(cfg, sim=True)
+    with pytest.raises(ValueError, match="card_reflectance"):
+        calibrate_all(camera, light, cfg, tmp_path)

@@ -11,8 +11,18 @@ from .devices import Camera, Frame, Light
 from .exposure import BandExposure, calibrate_band, crop, measure, scaled
 
 
-def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path) -> list[BandExposure]:
-    exp_cfg = cfg["exposure"]
+def _cal_path(out: Path, flat: bool) -> Path:
+    return out / ("calibration_flat.json" if flat else "calibration.json")
+
+
+def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path, flat: bool = False) -> list[BandExposure]:
+    """Calibrate every band on the card in the ROI, or (flat=True) on the white board."""
+    exp_cfg = dict(cfg["exposure"])
+    # white_level is where a 100 % reflector would sit; the card sits below it by its reflectance.
+    exp_cfg["target"] = exp_cfg["flat_level"] if flat else exp_cfg["white_level"] * exp_cfg["card_reflectance"]
+    if not 0.05 <= exp_cfg["target"] <= 0.92:
+        raise ValueError(f"ROI target {exp_cfg['target']:.3f} of full scale is outside 0.05..0.92; "
+                         "check white_level and card_reflectance")
     shutter = exp_cfg["start_shutter"]
     results = []
     for band, channels in cfg["bands"].items():
@@ -22,12 +32,14 @@ def calibrate_all(camera: Camera, light: Light, cfg: dict, out: Path) -> list[Ba
         flag = "ok" if r.converged else f"NOT CONVERGED: {r.note}"
         print(f"{band:>10}  {r.shutter:9.5f} s  drive {r.drive:5.3f}  "
               f"level {r.level:5.3f}  ({r.iterations} shots)  {flag}")
-    _write(out / "calibration.json", [r.to_dict() for r in results])
+    _write(_cal_path(out, flat), [r.to_dict() for r in results])
     return results
 
 
-def load_calibration(out: Path) -> list[dict]:
-    cal = json.loads((out / "calibration.json").read_text())
+def load_calibration(out: Path, flat: bool = False) -> list[dict]:
+    """The flat set uses its own calibration if `calibrate-flat` was run, else the object's."""
+    path = _cal_path(out, flat and _cal_path(out, True).exists())
+    cal = json.loads(path.read_text())
     bad = [c["band"] for c in cal if not c["converged"]]
     if bad:
         raise RuntimeError(f"exposure not calibrated for: {', '.join(bad)}; fix and re-run calibrate")
@@ -70,17 +82,19 @@ def focus_check(camera: Camera, light: Light, cfg: dict, out: Path) -> list[dict
 
 
 def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -> list[dict]:
-    """kind: 'target', 'flat' (white board in place of the object) or 'dark' (LEDs off)."""
-    cal = load_calibration(out)
+    """kind: 'target', 'flat' (white board in place of the object) or 'dark' (LEDs off).
+
+    Darks are shot once per distinct shutter time used by the target and flat sets.
+    """
+    if kind == "dark":
+        return _capture_darks(camera, light, cfg, out)
+    cal = load_calibration(out, flat=kind == "flat")
     per_band_focus = cfg["focus"]["mode"] == "per_band" and kind == "target"
     log = []
     for c in cal:
         band = c["band"]
         camera.set_shutter(c["shutter"])
-        if kind == "dark":
-            light.off()
-        else:
-            light.set_channels(scaled(cfg["bands"][band], c["drive"]))
+        light.set_channels(scaled(cfg["bands"][band], c["drive"]))
         time.sleep(cfg["exposure"]["settle_s"])
         if per_band_focus:
             camera.autofocus()
@@ -93,6 +107,21 @@ def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -
         print(f"{kind:>6} {band:>10}  p99.9 {m.level:5.3f}{warn}")
     light.off()
     _write(out / f"{kind}.json", log)
+    return log
+
+
+def _capture_darks(camera: Camera, light: Light, cfg: dict, out: Path) -> list[dict]:
+    shutters = sorted({c["shutter"] for flat in (False, True) for c in load_calibration(out, flat)})
+    light.off()
+    time.sleep(cfg["exposure"]["settle_s"])
+    log = []
+    for t in shutters:
+        camera.set_shutter(t)
+        frame = camera.capture(out / "dark" / f"{t:.6f}s")
+        m = measure(frame, {"cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}, 99.9)
+        log.append({"shutter": t, "file": str(frame.path), "frame_p99.9": m.level})
+        print(f"  dark {t:10.5f} s  p99.9 {m.level:5.3f}")
+    _write(out / "dark.json", log)
     return log
 
 

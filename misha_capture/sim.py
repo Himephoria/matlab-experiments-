@@ -13,7 +13,7 @@ SHUTTER_SPEEDS = [float(f"{2.0 ** (k / 3):.4g}") for k in range(-39, 15)]
 
 class SimLight:
     def __init__(self, bands: dict[str, dict[str, float]]):
-        names = sorted({ch for chans in bands.values() for ch in chans})
+        names = sorted({ch for chans in bands.values() for ch in chans}, key=lambda c: (len(c), c))
         # Channel radiant power spans ~40x, like real LED sets with weak UV/NIR ends.
         self.power = {ch: 40.0 ** (-abs(i - len(names) / 2) / (len(names) / 2))
                       for i, ch in enumerate(names)}
@@ -50,6 +50,7 @@ class SimCamera:
         self.light, self.shape = light, shape
         self.rng = np.random.default_rng(seed)
         self.shutter, self.focus = 1 / 60, 0.0
+        self.patch_reflectance = 0.95
         h, w = shape
         self.base = np.full(shape, 0.35)
         self.texture = 0.15 * np.sign(np.sin(np.arange(w) * 0.9))[None, :] * np.ones((h, 1))
@@ -69,7 +70,7 @@ class SimCamera:
     def capture(self, stem: Path) -> Frame:
         defocus = self.focus - self.light.focus_target()
         scene = self.base + self.texture / (1 + 25 * defocus ** 2)
-        scene[self.patch] = 0.95     # white patch, centre of frame
+        scene[self.patch] = self.patch_reflectance   # card, centre of frame
         signal = self.GAIN * self.light.radiance() * self.shutter * scene
         raw = self.BLACK + self.rng.poisson(signal / 2) * 2 + self.rng.normal(0, 6, self.shape)
         raw = np.clip(raw, 0, self.WHITE).astype(np.uint16)

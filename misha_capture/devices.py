@@ -35,13 +35,16 @@ class Camera(Protocol):
     def autofocus(self) -> None: ...
 
 
-def make_devices(cfg: dict, sim: bool) -> tuple[Light, Camera]:
+def make_light(cfg: dict, sim: bool) -> Light:
     if sim:
-        from .sim import SimCamera, SimLight
-        light = SimLight(cfg["bands"])
-        return light, SimCamera(light)
-    raise NotImplementedError(
-        "Real iQ-LED / Canon backends are not written yet: they need the iQ-LED API "
-        "header that ships with your licence and a choice of Canon control route "
-        "(EDSDK, digiCamControl or gphoto2). Run with --sim for now."
-    )
+        from .sim import SimLight
+        return SimLight(cfg["bands"])
+    from .iqled import IQLedLight
+    return IQLedLight(cfg.get("light", {}).get("serial"))
+
+
+def make_camera(cfg: dict, sim: bool, light: Light) -> Camera:
+    if sim:
+        from .sim import SimCamera
+        return SimCamera(light)
+    raise NotImplementedError("The Canon backend is not written yet. Run with --sim for now.")
