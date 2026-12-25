@@ -34,3 +34,21 @@ Upload artifacts (results/figures/data)
 ## License
 
 Using RIT Campus License (Academic).
+
+## misha_capture (Python)
+
+Per-band exposure-calibrated multispectral capture for an iQ-LED light and a
+tethered Canon. Needs Python 3.11+ and numpy. The real device backends are not
+written yet; `--sim` runs everything against a simulated light and camera.
+
+```
+python -m misha_capture calibrate   --out sessions/demo --sim   # per-band exposure on the white patch
+python -m misha_capture focus-check --out sessions/demo --sim   # focus, then sharpness of every band
+python -m misha_capture target      --out sessions/demo --sim   # the object
+python -m misha_capture flat        --out sessions/demo --sim   # white board in place of the object
+python -m misha_capture dark        --out sessions/demo --sim   # LEDs off, same shutter times
+```
+
+Bands, white-patch ROI, exposure target and focus mode are set in
+`capture_config.toml`. `calibrate` writes `calibration.json`; the capture steps
+refuse to run while any band is uncalibrated. Tests: `python -m pytest tests`.
