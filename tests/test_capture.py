@@ -6,7 +6,7 @@ import pytest
 
 from misha_capture.devices import make_camera, make_light
 from misha_capture.exposure import calibrate_band
-from misha_capture.session import calibrate_all, capture_set, focus_check
+from misha_capture.session import select_pass, calibrate_all, capture_set, focus_check
 
 CFG = tomllib.loads((Path(__file__).parent.parent / "capture_config.toml").read_text())
 CFG["exposure"] |= {"settle_s": 0, "mode": "card", "roi": {"cx": 0.5, "cy": 0.5, "w": 0.08, "h": 0.08}}
@@ -118,3 +118,17 @@ def test_object_mode_exposes_for_the_object_and_records_the_card(cfg, tmp_path):
 
     camera.patch_reflectance = 0.99                       # white standard: brighter than the object, clips
     assert all(row["card_clipped"] > 0 for row in capture_set(camera, light, cfg, tmp_path, "target"))
+
+
+def test_passes_keep_their_own_bands_settings_and_files(cfg, tmp_path):
+    cfg["passes"] = {"a": {"filter": "none", "bands": ["ch01", "ch02"]},
+                     "b": {"filter": "IR pass", "bands": ["ch16"], "exposure": {"white_level": 0.5}}}
+    light, camera = make_devices(cfg, sim=True)
+    for name, n in (("a", 2), ("b", 1)):
+        sub, out = select_pass(cfg, name, tmp_path)
+        assert len(calibrate_all(camera, light, sub, out)) == n
+        assert len(capture_set(camera, light, sub, out, "target")) == n
+    assert (tmp_path / "a" / "target" / "ch02.npy").exists() and not (tmp_path / "b" / "target" / "ch02.npy").exists()
+    assert sub["exposure"]["white_level"] == 0.5 and cfg["exposure"]["white_level"] == 0.88
+    with pytest.raises(KeyError, match="nope"):
+        select_pass(cfg | {"passes": {"c": {"filter": "x", "bands": ["nope"]}}}, "c", tmp_path)

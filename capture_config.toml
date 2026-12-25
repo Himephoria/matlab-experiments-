@@ -52,3 +52,17 @@ mode = "per_band"         # "once": autofocus under reference_band, then leave i
                        # "per_band": autofocus under every band before the target shot
 reference_band = "ch08"
 roi = { cx = 0.5, cy = 0.25, w = 0.3, h = 0.2 }   # a textured area, not the white patch
+
+# Optional: imaging passes. Each pass is one lens filter and the bands shot through it; it
+# gets its own exposure calibration, focus and subfolder, and is run with --pass NAME.
+# A pass may override [exposure] and [focus] settings. The examples are placeholders:
+# set the channels and filter names to what you actually use.
+#
+# [passes.reflectance]
+# filter = "none"
+# bands = ["ch01", "ch02", "ch03"]
+#
+# [passes.uv_luminescence]
+# filter = "UV/IR cut"
+# bands = ["uv365"]            # define uv365 = { 34 = 1.0 } under [bands]
+# focus = { reference_band = "uv365" }

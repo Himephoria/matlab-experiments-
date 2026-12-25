@@ -11,6 +11,22 @@ from .devices import Camera, Frame, Light
 from .exposure import BandExposure, calibrate_band, crop, measure, scaled
 
 
+def select_pass(cfg: dict, name: str, out: Path) -> tuple[dict, Path]:
+    """One pass = one lens filter + the bands shot through it, with its own exposure, focus and files.
+
+    Returns the config narrowed to that pass and its subfolder of the session.
+    """
+    p = cfg["passes"][name]
+    unknown = [b for b in p["bands"] if b not in cfg["bands"]]
+    if unknown:
+        raise KeyError(f"pass {name}: bands not defined in [bands]: {', '.join(unknown)}")
+    sub = dict(cfg, bands={b: cfg["bands"][b] for b in p["bands"]}, filter=p["filter"])
+    sub["exposure"] = cfg["exposure"] | p.get("exposure", {})
+    sub["focus"] = cfg["focus"] | p.get("focus", {})
+    _write(out / name / "pass.json", {"pass": name, "filter": p["filter"], "bands": p["bands"]})
+    return sub, out / name
+
+
 def _cal_path(out: Path, flat: bool) -> Path:
     return out / ("calibration_flat.json" if flat else "calibration.json")
 
