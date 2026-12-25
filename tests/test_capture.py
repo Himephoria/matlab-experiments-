@@ -69,6 +69,7 @@ def test_flat_dark_and_focus(cfg, tmp_path):
     light, camera = make_devices(cfg, sim=True)
     calibrate_all(camera, light, cfg, tmp_path)
 
+    cfg["focus"]["mode"] = "once"
     once = {r["band"]: r["relative"] for r in focus_check(camera, light, cfg, tmp_path)}
     assert once["ch08"] > 0.9 and once["ch01"] < 0.6   # chromatic focus shift shows up
 
