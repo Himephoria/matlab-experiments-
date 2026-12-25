@@ -28,6 +28,13 @@ def select_pass(cfg: dict, name: str, out: Path) -> tuple[dict, Path]:
     return sub, out / name
 
 
+def _frames(cfg: dict, kind: str, iso: int) -> int:
+    """A band pushed to a higher ISO holds less light per frame, so it gets more frames:
+    frames scale with ISO, up to frames.max_per_band."""
+    f = cfg["frames"]
+    return min(f["max_per_band"], f[kind] * max(1, iso // cfg["exposure"]["iso"]))
+
+
 def _cal_path(out: Path, flat: bool) -> Path:
     return out / ("calibration_flat.json" if flat else "calibration.json")
 
@@ -120,11 +127,11 @@ def capture_set(camera: Camera, light: Light, cfg: dict, out: Path, kind: str) -
     if kind == "dark":
         return _capture_darks(camera, light, cfg, out)
     cal = load_calibration(out, flat=kind == "flat")
-    frames = cfg["frames"][kind]
     per_band_focus = cfg["focus"]["mode"] == "per_band" and kind == "target"
     log = []
     for c in cal:
         band = c["band"]
+        frames = _frames(cfg, kind, c["iso"])
         camera.set_iso(c["iso"])
         camera.set_shutter(c["shutter"])
         light.set_channels(scaled(cfg["bands"][band], c["drive"]))
@@ -155,8 +162,9 @@ def _capture_darks(camera: Camera, light: Light, cfg: dict, out: Path) -> list[d
     settings = sorted({(c["iso"], c["shutter"]) for flat in (False, True) for c in load_calibration(out, flat)})
     light.off()
     time.sleep(cfg["exposure"]["settle_s"])
-    log, frames = [], cfg["frames"]["dark"]
+    log = []
     for iso, t in settings:
+        frames = _frames(cfg, "dark", iso)
         camera.set_iso(iso)
         camera.set_shutter(t)
         for n in range(1, frames + 1):

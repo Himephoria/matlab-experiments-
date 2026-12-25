@@ -9,7 +9,7 @@ from misha_capture.exposure import calibrate_band
 from misha_capture.session import select_pass, calibrate_all, capture_set, focus_check
 
 CFG = tomllib.loads((Path(__file__).parent.parent / "capture_config.toml").read_text())
-CFG["frames"] = {"target": 1, "flat": 2, "dark": 2}
+CFG["frames"] = {"target": 1, "flat": 2, "dark": 2, "max_per_band": 6}
 CFG["exposure"] |= {"settle_s": 0, "mode": "card", "iso": 100, "roi": {"cx": 0.5, "cy": 0.5, "w": 0.08, "h": 0.08}}
 TARGET = CFG["exposure"]["white_level"] * CFG["exposure"]["card_reflectance"]
 
@@ -159,5 +159,8 @@ def test_dim_band_gets_higher_iso_instead_of_failing(cfg, tmp_path):
     assert results[0].iso in (400, 800) and all(r.iso == 100 for r in results[1:])
     rows = capture_set(camera, light, cfg, tmp_path, "target")
     assert rows[0]["iso"] == results[0].iso and rows[0]["frame_clipped"] == 0
+    per_band = {b: sum(r["band"] == b for r in rows) for b in cfg["bands"]}
+    assert per_band["ch01"] == min(6, results[0].iso // 100)      # dim band is stacked, capped
+    assert all(n == 1 for b, n in per_band.items() if b != "ch01")
     darks = capture_set(camera, light, cfg, tmp_path, "dark")
     assert {(d["iso"], d["shutter"]) for d in darks} == {(r.iso, r.shutter) for r in results}
